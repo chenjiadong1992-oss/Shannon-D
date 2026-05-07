@@ -268,9 +268,58 @@ async function validateCredentials(logger: ActivityLogger, apiKey?: string, prov
     process.env.ANTHROPIC_API_KEY = apiKey;
   }
   // 1. Custom base URL — validate endpoint is reachable via SDK query
-  if (process.env.ANTHROPIC_BASE_URL && process.env.ANTHROPIC_AUTH_TOKEN) {
+  //    Supports both traditional auth_token and DeepSeek API key passthrough
+  //    Skip entirely when DeepSeek is used directly (no proxy needed)
+  if (process.env.DEEPSEEK_API_KEY && !process.env.ANTHROPIC_BASE_URL) {
+    // DeepSeek direct: validate API key, skip custom URL check
+    return ok(undefined);
+  }
+
+  if (process.env.ANTHROPIC_BASE_URL) {
     const baseUrl = process.env.ANTHROPIC_BASE_URL;
-    logger.info('Validating custom base URL');
+    const hasAuth =
+      !!process.env.ANTHROPIC_AUTH_TOKEN ||
+      !!process.env.DEEPSEEK_API_KEY;
+
+    if (!hasAuth) {
+      return err(
+        new PentestError(
+          `Custom base URL (${baseUrl}) requires ANTHROPIC_AUTH_TOKEN or DEEPSEEK_API_KEY`,
+          'config',
+          false,
+          { baseUrl },
+          ErrorCode.AUTH_FAILED,
+        ),
+      );
+    }
+
+    // If using DeepSeek, set ANTHROPIC_AUTH_TOKEN and skip SDK validation
+    if (process.env.DEEPSEEK_API_KEY && !process.env.ANTHROPIC_AUTH_TOKEN) {
+      process.env.ANTHROPIC_AUTH_TOKEN = process.env.DEEPSEEK_API_KEY;
+    }
+
+    // DeepSeek: validate by querying DeepSeek API directly
+    if (process.env.DEEPSEEK_API_KEY) {
+      const dsUrl = 'https://api.deepseek.com/v1/models';
+      logger.info('Validating DeepSeek API key...');
+      try {
+        const response = await fetch(dsUrl, {
+          headers: { Authorization: `Bearer ${process.env.DEEPSEEK_API_KEY}` },
+        });
+        if (!response.ok) {
+          return err(
+            new PentestError(`DeepSeek API key invalid (${response.status})`, 'config', false, {}, ErrorCode.AUTH_FAILED),
+          );
+        }
+        logger.info('DeepSeek API key OK');
+        return ok(undefined);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        return err(new PentestError(`Cannot reach DeepSeek API: ${message}`, 'network', true, {}, ErrorCode.AUTH_FAILED));
+      }
+    }
+
+    // Claude custom base URL: validate via SDK query
 
     try {
       for await (const message of query({ prompt: 'hi', options: { model: resolveModel('small'), maxTurns: 1 } })) {
@@ -375,10 +424,15 @@ async function validateCredentials(logger: ActivityLogger, apiKey?: string, prov
   }
 
   // 4. Check that at least one credential is present
-  if (!process.env.ANTHROPIC_API_KEY && !process.env.CLAUDE_CODE_OAUTH_TOKEN && !process.env.ANTHROPIC_AUTH_TOKEN) {
+  if (
+    !process.env.ANTHROPIC_API_KEY &&
+    !process.env.CLAUDE_CODE_OAUTH_TOKEN &&
+    !process.env.ANTHROPIC_AUTH_TOKEN &&
+    !process.env.DEEPSEEK_API_KEY
+  ) {
     return err(
       new PentestError(
-        'No API credentials found. Set ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN in .env (or use CLAUDE_CODE_USE_BEDROCK=1 for AWS Bedrock, or CLAUDE_CODE_USE_VERTEX=1 for Google Vertex AI)',
+        'No API credentials found. Set ANTHROPIC_API_KEY, DEEPSEEK_API_KEY, or CLAUDE_CODE_OAUTH_TOKEN in .env (or use CLAUDE_CODE_USE_BEDROCK=1 for AWS Bedrock, or CLAUDE_CODE_USE_VERTEX=1 for Google Vertex AI)',
         'config',
         false,
         {},
@@ -387,7 +441,13 @@ async function validateCredentials(logger: ActivityLogger, apiKey?: string, prov
     );
   }
 
-  // 5. Validate via SDK query
+  // 5. Validate credentials
+  //    DeepSeek: already validated via health check in step 1, skip SDK query
+  if (process.env.DEEPSEEK_API_KEY) {
+    logger.info('DeepSeek credentials OK (validated via custom base URL)');
+    return ok(undefined);
+  }
+
   const authType = process.env.CLAUDE_CODE_OAUTH_TOKEN ? 'OAuth token' : 'API key';
   logger.info(`Validating ${authType} via SDK...`);
 

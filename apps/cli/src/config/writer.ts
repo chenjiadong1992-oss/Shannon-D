@@ -13,6 +13,7 @@ export interface ShannonConfig {
   custom_base_url?: { base_url?: string; auth_token?: string };
   bedrock?: { use?: boolean; region?: string; token?: string };
   vertex?: { use?: boolean; region?: string; project_id?: string; key_path?: string };
+  deepseek?: { api_key?: string; small_model?: string; medium_model?: string; large_model?: string };
   models?: { small?: string; medium?: string; large?: string };
 }
 

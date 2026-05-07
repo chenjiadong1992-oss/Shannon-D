@@ -93,6 +93,7 @@ export interface DistributedConfig {
 export interface ProviderConfig {
   readonly providerType?: string;
   readonly apiKey?: string;
+  readonly deepseekApiKey?: string;
   readonly awsRegion?: string;
   readonly awsAccessKeyId?: string;
   readonly awsSecretAccessKey?: string;

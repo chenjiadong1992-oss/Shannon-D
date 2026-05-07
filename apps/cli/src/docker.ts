@@ -100,6 +100,10 @@ export function buildImage(noCache: boolean): void {
   console.log(`Building ${DEV_IMAGE}...`);
   const args = ['build'];
   if (noCache) args.push('--no-cache');
+  // Pass through mirror env vars if set
+  if (process.env.NPM_MIRROR) args.push('--build-arg', `NPM_MIRROR=${process.env.NPM_MIRROR}`);
+  if (process.env.APK_MIRROR) args.push('--build-arg', `APK_MIRROR=${process.env.APK_MIRROR}`);
+  if (process.env.APT_MIRROR) args.push('--build-arg', `APT_MIRROR=${process.env.APT_MIRROR}`);
   args.push('-t', DEV_IMAGE, '.');
   execFileSync('docker', args, { stdio: 'inherit' });
   console.log(`Build complete: ${DEV_IMAGE}`);

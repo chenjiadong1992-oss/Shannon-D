@@ -13,7 +13,7 @@ import { type ShannonConfig, saveConfig } from '../config/writer.js';
 
 const SHANNON_HOME = path.join(os.homedir(), '.shannon');
 
-type Provider = 'anthropic' | 'custom_base_url' | 'bedrock' | 'vertex';
+type Provider = 'anthropic' | 'custom_base_url' | 'bedrock' | 'vertex' | 'deepseek';
 
 export async function setup(): Promise<void> {
   p.intro('Shannon Setup');
@@ -24,6 +24,7 @@ export async function setup(): Promise<void> {
     options: [
       { value: 'anthropic' as const, label: 'Claude Direct', hint: 'recommended' },
       { value: 'custom_base_url' as const, label: 'Custom Base URL', hint: 'proxies, gateways' },
+      { value: 'deepseek' as const, label: 'DeepSeek', hint: 'DeepSeek V4 API' },
       { value: 'bedrock' as const, label: 'Claude via AWS Bedrock' },
       { value: 'vertex' as const, label: 'Claude via Google Vertex AI' },
     ],
@@ -49,6 +50,8 @@ async function setupProvider(provider: Provider): Promise<ShannonConfig> {
       return setupAnthropic();
     case 'custom_base_url':
       return setupCustomBaseUrl();
+    case 'deepseek':
+      return setupDeepSeek();
     case 'bedrock':
       return setupBedrock();
     case 'vertex':
@@ -171,6 +174,82 @@ async function setupCustomBaseUrl(): Promise<ShannonConfig> {
     if (p.isCancel(large)) return cancelAndExit();
 
     config.models = { small, medium, large };
+  }
+
+  return config;
+}
+
+async function setupDeepSeek(): Promise<ShannonConfig> {
+  const apiKey = await promptSecret('Enter your DeepSeek API key');
+
+  p.log.info(
+    'DeepSeek uses an OpenAI-compatible API. Shannon\'s agent SDK communicates via the\n' +
+      'Anthropic protocol. A protocol-translating proxy (e.g., LiteLLM) is required.\n' +
+      'If you have a proxy running, you can customize the base URL next.',
+  );
+
+  const customizeBaseUrl = await p.confirm({
+    message: 'Do you want to configure a custom base URL for DeepSeek?',
+    initialValue: false,
+  });
+  if (p.isCancel(customizeBaseUrl)) return cancelAndExit();
+
+  const config: ShannonConfig = {
+    deepseek: { api_key: apiKey },
+  };
+
+  if (customizeBaseUrl) {
+    const baseUrl = await p.text({
+      message: 'Custom base URL (e.g., your LiteLLM proxy endpoint)',
+      placeholder: 'https://your-proxy.example.com',
+      validate: (value) => {
+        if (!value) return 'Base URL is required';
+        try {
+          new URL(value);
+        } catch {
+          return 'Must be a valid URL';
+        }
+        return undefined;
+      },
+    });
+    if (p.isCancel(baseUrl)) return cancelAndExit();
+
+    config.custom_base_url = { base_url: baseUrl, auth_token: apiKey };
+  }
+
+  const customizeModels = await p.confirm({
+    message:
+      'Do you want to change the default DeepSeek models?\n' +
+      '    Small  - deepseek-v4-flash\n' +
+      '    Medium - deepseek-v4-flash\n' +
+      '    Large  - deepseek-v4-pro',
+    initialValue: false,
+  });
+  if (p.isCancel(customizeModels)) return cancelAndExit();
+
+  if (customizeModels) {
+    const small = await p.text({
+      message: 'Small model ID',
+      initialValue: 'deepseek-v4-flash',
+      validate: required('Small model ID is required'),
+    });
+    if (p.isCancel(small)) return cancelAndExit();
+
+    const medium = await p.text({
+      message: 'Medium model ID',
+      initialValue: 'deepseek-v4-flash',
+      validate: required('Medium model ID is required'),
+    });
+    if (p.isCancel(medium)) return cancelAndExit();
+
+    const large = await p.text({
+      message: 'Large model ID',
+      initialValue: 'deepseek-v4-pro',
+      validate: required('Large model ID is required'),
+    });
+    if (p.isCancel(large)) return cancelAndExit();
+
+    config.deepseek = { ...config.deepseek, small_model: small, medium_model: medium, large_model: large };
   }
 
   return config;

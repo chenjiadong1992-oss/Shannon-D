@@ -1,23 +1,37 @@
 #
 # Multi-stage Dockerfile for Pentest Agent
-# Uses Chainguard Wolfi for minimal attack surface and supply chain security
+# Uses Alpine Linux with configurable mirrors for reliable builds everywhere
+#
+# Build with mirrors (recommended for users in China):
+#   docker build \
+#     --build-arg APK_MIRROR=mirrors.aliyun.com \
+#     --build-arg NPM_MIRROR=https://registry.npmmirror.com \
+#     -t shannon-worker .
+# Or use the shorthand (reads NPM_MIRROR from env):
+#   ./shannon build
 
 # Builder stage - Install tools and dependencies
-FROM cgr.dev/chainguard/wolfi-base:latest AS builder
+FROM node:22-alpine AS builder
 
-# Install system dependencies available in Wolfi
+# Optional mirrors for faster downloads
+ARG APK_MIRROR=
+ARG NPM_MIRROR=
+
+# Configure apk mirror if provided
+RUN if [ -n "${APK_MIRROR}" ]; then \
+      echo "https://${APK_MIRROR}/alpine/v3.22/main" > /etc/apk/repositories && \
+      echo "https://${APK_MIRROR}/alpine/v3.22/community" >> /etc/apk/repositories; \
+    fi
+
+# Install system build dependencies
 RUN apk update && apk add --no-cache \
-    # Core build tools
     build-base \
     git \
     curl \
     wget \
     ca-certificates \
-    # Language runtimes
-    nodejs-22 \
-    npm \
-    # Additional utilities
-    bash
+    bash \
+    python3
 
 # Install pnpm
 RUN npm install -g pnpm@10.33.0
@@ -30,6 +44,13 @@ COPY package.json pnpm-workspace.yaml pnpm-lock.yaml .npmrc ./
 COPY apps/worker/package.json ./apps/worker/
 COPY apps/cli/package.json ./apps/cli/
 
+# Configure npm mirror if provided
+RUN if [ -n "${NPM_MIRROR}" ]; then \
+      echo "Using npm mirror: ${NPM_MIRROR}" && \
+      pnpm config set registry "${NPM_MIRROR}" && \
+      npm config set registry "${NPM_MIRROR}"; \
+    fi
+
 RUN pnpm install --frozen-lockfile
 
 COPY . .
@@ -40,42 +61,45 @@ RUN pnpm --filter @shannon/worker run build
 # Production-only deps (pnpm recommends install --prod over prune in monorepos)
 RUN rm -rf node_modules apps/*/node_modules && pnpm install --frozen-lockfile --prod
 
-# Runtime stage - Minimal production image
-FROM cgr.dev/chainguard/wolfi-base:latest AS runtime
+# Runtime stage - Debian Slim (glibc, required by Temporal SDK native modules)
+FROM node:22-slim AS runtime
+
+ARG APT_MIRROR=
+
+# Configure apt mirror if provided
+RUN if [ -n "${APT_MIRROR}" ]; then \
+      sed -i "s|http://deb.debian.org/debian|http://${APT_MIRROR}/debian|g" /etc/apt/sources.list.d/debian.sources; \
+    fi
 
 # Install only runtime dependencies
-USER root
-RUN apk update && apk add --no-cache \
-    # Core utilities
+RUN apt-get update && apt-get install -y --no-install-recommends \
     git \
     bash \
     curl \
     ca-certificates \
-    shadow \
-    # Language runtimes (minimal)
-    nodejs-22 \
-    npm \
+    passwd \
     python3 \
-    # Chromium browser and dependencies for Playwright
+    # Chromium browser for Playwright
     chromium \
     # Additional libraries Chromium needs
-    nss \
-    freetype \
-    harfbuzz \
+    libnss3 \
+    libfreetype6 \
+    libharfbuzz0b \
     # X11 libraries for headless browser
-    libx11 \
-    libxcomposite \
-    libxdamage \
-    libxext \
-    libxfixes \
-    libxrandr \
-    mesa-gbm \
+    libx11-6 \
+    libxcomposite1 \
+    libxdamage1 \
+    libxext6 \
+    libxfixes3 \
+    libxrandr2 \
+    libgbm1 \
     # Font rendering
-    fontconfig
+    fontconfig \
+    && rm -rf /var/lib/apt/lists/*
 
 # Create non-root user
-RUN addgroup -g 1001 pentest && \
-    adduser -u 1001 -G pentest -s /bin/bash -D pentest
+RUN groupadd -g 1001 pentest && \
+    useradd -u 1001 -g pentest -s /bin/bash -m pentest
 
 # System-level git config (survives UID remapping in entrypoint)
 RUN git config --system user.email "agent@localhost" && \
@@ -92,10 +116,10 @@ COPY --from=builder /app/apps/worker /app/apps/worker
 COPY --from=builder /app/apps/cli/package.json /app/apps/cli/package.json
 
 RUN npm install -g @anthropic-ai/claude-code@2.1.84 @playwright/cli@0.1.1
-RUN mkdir -p /tmp/.claude/skills && \
-    playwright-cli install --skills && \
-    cp -r .claude/skills/playwright-cli /tmp/.claude/skills/ && \
-    rm -rf .claude
+# Copy Playwright CLI skills — find the package location first
+RUN mkdir -p /tmp/.claude/skills/playwright-cli && \
+    PW_CLI=$(npm root -g)/@playwright/cli && \
+    if [ -d "$PW_CLI/skills" ]; then cp -r "$PW_CLI/skills"/* /tmp/.claude/skills/playwright-cli/; fi
 
 # Symlink CLI tools onto PATH
 RUN ln -s /app/apps/worker/dist/scripts/save-deliverable.js /usr/local/bin/save-deliverable && \
@@ -120,7 +144,7 @@ ENV NODE_ENV=production
 ENV PATH="/usr/local/bin:$PATH"
 ENV SHANNON_DOCKER=true
 ENV PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
-ENV PLAYWRIGHT_MCP_EXECUTABLE_PATH=/usr/bin/chromium-browser
+ENV PLAYWRIGHT_MCP_EXECUTABLE_PATH=/usr/bin/chromium
 ENV npm_config_cache=/tmp/.npm
 ENV HOME=/tmp
 ENV XDG_CACHE_HOME=/tmp/.cache

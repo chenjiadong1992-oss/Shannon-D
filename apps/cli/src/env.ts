@@ -27,6 +27,10 @@ const FORWARD_VARS = [
   'ANTHROPIC_LARGE_MODEL',
   'CLAUDE_CODE_MAX_OUTPUT_TOKENS',
   'CLAUDE_ADAPTIVE_THINKING',
+  'DEEPSEEK_API_KEY',
+  'DEEPSEEK_SMALL_MODEL',
+  'DEEPSEEK_MEDIUM_MODEL',
+  'DEEPSEEK_LARGE_MODEL',
 ] as const;
 
 /**
@@ -73,6 +77,11 @@ function isCustomBaseUrlConfigured(): boolean {
 /** Detect which providers are configured via environment variables. */
 function detectProviders(): string[] {
   const providers: string[] = [];
+  if (process.env.DEEPSEEK_API_KEY) {
+    providers.push('DeepSeek');
+    // DeepSeek uses ANTHROPIC_BASE_URL/AUTH_TOKEN internally — don't double-count
+    return providers;
+  }
   if (process.env.ANTHROPIC_API_KEY) providers.push('Anthropic API key');
   if (process.env.CLAUDE_CODE_OAUTH_TOKEN) providers.push('Anthropic OAuth');
   if (isCustomBaseUrlConfigured()) providers.push('Custom Base URL');
@@ -97,6 +106,9 @@ export function validateCredentials(): CredentialValidation {
 
   if (process.env.ANTHROPIC_API_KEY) {
     return { valid: true, mode: 'api-key' };
+  }
+  if (process.env.DEEPSEEK_API_KEY) {
+    return { valid: true, mode: 'deepseek' };
   }
   if (process.env.CLAUDE_CODE_OAUTH_TOKEN) {
     return { valid: true, mode: 'oauth' };
@@ -146,7 +158,7 @@ export function validateCredentials(): CredentialValidation {
 
   const hint =
     getMode() === 'local'
-      ? `No credentials found. Set ANTHROPIC_API_KEY in .env or export it.`
+      ? `No credentials found. Set ANTHROPIC_API_KEY, DEEPSEEK_API_KEY, or CLAUDE_CODE_OAUTH_TOKEN in .env or export one.`
       : `Authentication not configured. Export variables or run 'npx @keygraph/shannon setup'.`;
   return {
     valid: false,

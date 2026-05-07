@@ -183,6 +183,17 @@ export async function runClaudePrompt(
         if (providerConfig.baseUrl) sdkEnv.ANTHROPIC_BASE_URL = providerConfig.baseUrl;
         if (providerConfig.authToken) sdkEnv.ANTHROPIC_AUTH_TOKEN = providerConfig.authToken;
         break;
+      case 'deepseek':
+        // DeepSeek v4 provider — uses ANTHROPIC_BASE_URL/auth for protocol-translating
+        // proxy/gateway compatibility (e.g., LiteLLM) to bridge Anthropic SDK ↔ DeepSeek API.
+        // Requires a base URL pointing to a compatible proxy; no default is set since
+        // DeepSeek's native API is OpenAI-compatible, not Anthropic-compatible.
+        if (providerConfig.baseUrl) sdkEnv.ANTHROPIC_BASE_URL = providerConfig.baseUrl;
+        if (providerConfig.deepseekApiKey) {
+          sdkEnv.ANTHROPIC_AUTH_TOKEN = providerConfig.deepseekApiKey;
+          sdkEnv.DEEPSEEK_API_KEY = providerConfig.deepseekApiKey;
+        }
+        break;
       default:
         // 'anthropic_api' or unset — apiKey already handled above
         if (providerConfig.apiKey && !apiKey) sdkEnv.ANTHROPIC_API_KEY = providerConfig.apiKey;
@@ -203,6 +214,7 @@ export async function runClaudePrompt(
     ...(!sdkEnv.CLOUD_ML_REGION ? ['CLOUD_ML_REGION'] : []),
     ...(!sdkEnv.ANTHROPIC_VERTEX_PROJECT_ID ? ['ANTHROPIC_VERTEX_PROJECT_ID'] : []),
     ...(!sdkEnv.GOOGLE_APPLICATION_CREDENTIALS ? ['GOOGLE_APPLICATION_CREDENTIALS'] : []),
+    ...(!sdkEnv.DEEPSEEK_API_KEY ? ['DEEPSEEK_API_KEY'] : []),
     'HOME',
     'PATH',
     'PLAYWRIGHT_MCP_EXECUTABLE_PATH',

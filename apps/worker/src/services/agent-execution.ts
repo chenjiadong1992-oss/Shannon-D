@@ -22,7 +22,9 @@
  */
 
 import { fs, path } from 'zx';
-import { type ClaudePromptResult, runClaudePrompt, validateAgentOutput } from '../ai/claude-executor.js';
+import { type AgentPromptResult, type AgentPromptParams } from '../ai/executor-interface.js';
+import { getExecutor } from '../ai/executor-factory.js';
+import { type ClaudePromptResult, validateAgentOutput } from '../ai/claude-executor.js';
 import { getOutputFormat, getQueueFilename } from '../ai/queue-schemas.js';
 import type { AuditSession } from '../audit/index.js';
 import { AGENTS } from '../session-manager.js';
@@ -141,22 +143,41 @@ export class AgentExecutionService {
     // 4. Start audit logging
     await auditSession.startAgent(agentName, prompt, attemptNumber);
 
-    // 5. Execute agent
+    // 5. Execute agent via provider-specific executor
     const outputFormat = getOutputFormat(agentName, distributedConfig?.exploit ?? true);
-    const result: ClaudePromptResult = await runClaudePrompt(
+    const executor = await getExecutor();
+    const executorParams = {
       prompt,
-      repoPath,
-      '', // context
-      agentName, // description
+      sourceDir: repoPath,
+      context: '' as string | undefined,
+      description: agentName,
       agentName,
       auditSession,
       logger,
-      AGENTS[agentName].modelTier,
+      modelTier: AGENTS[agentName].modelTier as 'small' | 'medium' | 'large' | undefined,
       outputFormat,
       apiKey,
-      path.relative(repoPath, deliverablesPath),
+      deliverablesSubdir: path.relative(repoPath, deliverablesPath),
       providerConfig,
-    );
+    } as AgentPromptParams;
+    const execResult: AgentPromptResult = await executor.run(executorParams);
+
+    // Convert to ClaudePromptResult for backward compat
+    const result: ClaudePromptResult = {
+      result: execResult.result,
+      success: execResult.success,
+      duration: execResult.duration,
+      turns: execResult.turns,
+      cost: execResult.cost,
+      model: execResult.model,
+      partialCost: execResult.partialCost,
+      apiErrorDetected: execResult.apiErrorDetected,
+      error: execResult.error,
+      errorType: execResult.errorType,
+      prompt: execResult.prompt,
+      retryable: execResult.retryable,
+      structuredOutput: execResult.structuredOutput,
+    };
 
     // 6. Spending cap check - defense-in-depth
     if (result.success && (result.turns ?? 0) <= 2 && (result.cost || 0) === 0) {

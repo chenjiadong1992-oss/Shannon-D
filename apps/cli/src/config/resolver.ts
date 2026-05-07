@@ -46,6 +46,12 @@ const CONFIG_MAP: readonly ConfigMapping[] = [
   { env: 'ANTHROPIC_BASE_URL', toml: 'custom_base_url.base_url', type: 'string' },
   { env: 'ANTHROPIC_AUTH_TOKEN', toml: 'custom_base_url.auth_token', type: 'string' },
 
+  // DeepSeek
+  { env: 'DEEPSEEK_API_KEY', toml: 'deepseek.api_key', type: 'string' },
+  { env: 'DEEPSEEK_SMALL_MODEL', toml: 'deepseek.small_model', type: 'string' },
+  { env: 'DEEPSEEK_MEDIUM_MODEL', toml: 'deepseek.medium_model', type: 'string' },
+  { env: 'DEEPSEEK_LARGE_MODEL', toml: 'deepseek.large_model', type: 'string' },
+
   // Model tiers
   { env: 'ANTHROPIC_SMALL_MODEL', toml: 'models.small', type: 'string' },
   { env: 'ANTHROPIC_MEDIUM_MODEL', toml: 'models.medium', type: 'string' },
@@ -164,6 +170,13 @@ function validateProviderFields(config: TOMLConfig, provider: string, errors: st
       validateModelTiers(config, 'vertex', errors);
       break;
     }
+
+    case 'deepseek': {
+      if (!keys.includes('api_key')) {
+        errors.push('[deepseek] requires api_key');
+      }
+      break;
+    }
   }
 }
 
@@ -227,7 +240,7 @@ function validateConfig(config: TOMLConfig): string[] {
   }
 
   // 4. Only one provider section allowed (ignore empty sections)
-  const PROVIDER_SECTIONS = ['anthropic', 'custom_base_url', 'bedrock', 'vertex'] as const;
+  const PROVIDER_SECTIONS = ['anthropic', 'custom_base_url', 'bedrock', 'vertex', 'deepseek'] as const;
   const present = PROVIDER_SECTIONS.filter((s) => {
     const section = config[s];
     return section && typeof section === 'object' && Object.keys(section).length > 0;
